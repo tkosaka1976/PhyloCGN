@@ -12,8 +12,8 @@ end
 
 out_f = File.open(params["output"],"w")
 out_f.puts %w(gene_cluster_id protein_accession product).to_csv
-ids.compact!
 
+ids.compact!
 ids.each_with_index do |(gene,genome),i|
   gff_path = File.join(params["downloads_d"],"ncbi_dataset","data",genome,"genomic.gff")
   File.foreach(gff_path) do |line|

@@ -77,15 +77,16 @@ task :tree_clustering, [:dist] do |_t, args|
 
   dist = args[:dist].to_s.strip.then { |v| v.empty? ? CONFIG[:params_default][:dist] : v.to_f }
 
-  sh "ruby #{Shellwords.shellescape('scripts/treeclustering2json&csv.rb')} \
+  sh "ruby #{Shellwords.shellescape('scripts/treeclustering2json_csv.rb')} \
   --threshold #{dist} \
+  --midpoint \
   --input #{Paths.output('diamond_hits.tree')} \
   --output #{Paths.output('diamond_hits')}"
 
   # trim_draw_mode(length): max, avg, min
   sh "ruby scripts/treetrim.rb \
   --input #{Paths.output('diamond_hits_cut.json')} \
-  --mode max \
+  --mode avg \
   --output #{Paths.output('diamond_hits_cut_trim.json')}"
 
   sh "ruby scripts/json2newick.rb \
