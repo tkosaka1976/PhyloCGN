@@ -323,6 +323,7 @@ task :make_tree do
   gamma_flag = tree_opts[:gamma] ? "-gamma" : ""
   sh "VeryFastTree \
   -#{tree_opts[:model]} #{gamma_flag} -threads #{tree_opts[:threads]} \
+  -spr #{tree_opts[:spr]} -mlacc #{tree_opts[:mlacc]} \
   #{Paths.intermediate('diamond_hits.afa')} \
   > #{Paths.output('diamond_hits.tree')}"
   
@@ -364,5 +365,5 @@ task :tree_analysis, [:dir] do |_t, args|
 
   Logger.info("解析対象: #{tree_file}")
   Logger.step("閾値調整スクリプトを実行")
-  sh "ruby scripts/tune_threshold.rb #{tree_file}"
+  sh "ruby scripts/tune_threshold.rb #{tree_file} --midpoint"
 end

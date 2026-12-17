@@ -1,43 +1,22 @@
-require 'json'
+require_relative 'avg_clade_algorithm'
+
+# 使い方:
+#   ruby tune_threshold.rb tree.nwk [--midpoint]
 
 # --- 設定 ---
+MIDPOINT   = !ARGV.delete("--midpoint").nil?   # 先に --midpoint を取り除く
 INPUT_FILE = ARGV.shift
-
-# --- クラス定義 ---
-class Node
-  attr_accessor :name, :length, :children
-  # avg_clade用プロパティ
-  attr_accessor :num_leaves, :total_leaf_dist, :total_pair_dist, :avg_pair_dist
-
-  def initialize
-    @children = []
-    @length = 0.0
-    @num_leaves = 0
-    @total_leaf_dist = 0.0
-    @total_pair_dist = 0.0
-    @avg_pair_dist = 0.0
-  end
-
-  def is_leaf?; @children.empty?; end
-
-  def get_leaves
-    return [self] if is_leaf?
-    @children.flat_map(&:get_leaves)
-  end
-
-  def collect_lengths
-    my_len = [@length]
-    @children.each { |c| my_len += c.collect_lengths }
-    my_len
-  end
-end
 
 class ThresholdTuner
   def initialize(file_path)
     content = File.read(file_path).strip
-    @root = parse_newick(content)
+    @root = AvgCladeAlgorithm.parse_newick(content)
+    if MIDPOINT
+      @root = AvgCladeAlgorithm.midpoint_root(@root)
+      puts "Midpoint rooting done."
+    end
     # ボトムアップでavg_pair_distを事前計算
-    calculate_avg_geometry(@root)
+    AvgCladeAlgorithm.calculate_avg_geometry(@root)
   end
 
   def analyze
@@ -67,7 +46,7 @@ class ThresholdTuner
     puts "=== 2. Threshold Simulation (Avg-Clade) ==="
     puts "閾値(Threshold)を変えた時のクラスタ数をシミュレーションします。"
     puts "判定基準: クレード内の平均ペアワイズ距離 <= Threshold"
-    puts "目標のクラスタ数（例: 20〜50個）に近い行の Threshold を選んでください。"
+    puts "目標のクラスタ数(例: 20〜50個)に近い行の Threshold を選んでください。"
     puts ""
     puts "Threshold | Clusters | Singletons | Avg Size"
     puts "-" * 45
@@ -97,110 +76,17 @@ class ThresholdTuner
 
   private
 
-  # --- avg_clade幾何計算 (Bottom-Up) ---
-  # TreeCluster.py の min_clusters_threshold_avg_clade と同じロジック
-  def calculate_avg_geometry(node)
-    if node.is_leaf?
-      node.num_leaves      = 1
-      node.total_leaf_dist = 0.0
-      node.total_pair_dist = 0.0
-      node.avg_pair_dist   = 0.0
-      return
-    end
-
-    node.children.each { |c| calculate_avg_geometry(c) }
-
-    node.num_leaves = node.children.sum(&:num_leaves)
-
-    # 各子のtotal_leaf_distをこのノード基準に換算
-    total_leaf_dist_thru = node.children.map do |c|
-      c.total_leaf_dist + (c.num_leaves * c.length)
-    end
-
-    node.total_leaf_dist = total_leaf_dist_thru.sum
-
-    # クレード内ペアワイズ距離合計
-    # = 各子クレード内のペア合計 + クレードをまたぐペア合計
-    within = node.children.sum(&:total_pair_dist)
-
-    across = 0.0
-    node.children.each_with_index do |ci, i|
-      node.children.each_with_index do |cj, j|
-        next if j <= i
-        across += total_leaf_dist_thru[i] * cj.num_leaves
-        across += total_leaf_dist_thru[j] * ci.num_leaves
-      end
-    end
-
-    node.total_pair_dist = within + across
-
-    n = node.num_leaves
-    pair_count = (n * (n - 1)) / 2.0
-    node.avg_pair_dist = pair_count > 0 ? node.total_pair_dist / pair_count : 0.0
-  end
-
   # --- avg_cladeシミュレーション (Top-Down) ---
   # avg_pair_dist <= threshold のクレードをクラスタとする
+  # (本体の decompose_tree と同じ判定)
   def simulate_avg_clade(node, threshold)
     if node.avg_pair_dist <= threshold
-      return [{ node: node, count: node.num_leaves }]
+      [{ node: node, count: node.num_leaves }]
     elsif node.is_leaf?
-      return [{ node: node, count: 1 }]
+      [{ node: node, count: 1 }]
     else
-      results = []
-      node.children.each { |c| results += simulate_avg_clade(c, threshold) }
-      results
+      node.children.flat_map { |c| simulate_avg_clade(c, threshold) }
     end
-  end
-
-  # --- Newick Parser ---
-  def parse_newick(str)
-    str = str.strip.gsub(/[\r\n]/, '')
-    tokens = str.gsub(/([(),:;])/, ' \1 ').split(/\s+/).reject(&:empty?)
-
-    root = Node.new
-    root.name = "root"
-    current = root
-    ancestors = []
-    state = :start
-
-    tokens.each do |token|
-      case token
-      when '('
-        new_node = Node.new
-        current.children << new_node
-        ancestors.push(current)
-        current = new_node
-        state = :start
-      when ','
-        current = ancestors.last
-        new_node = Node.new
-        current.children << new_node
-        current = new_node
-        state = :start
-      when ')'
-        current = ancestors.pop
-        state = :name_or_length
-      when ':'
-        state = :length
-      when ';'
-        break
-      else
-        if state == :length
-          current.length = Float(token) rescue 0.0
-          state = :start
-        else
-          current.name = token
-        end
-      end
-    end
-
-    if root.children.size == 1 && root.name == "root"
-      root.children[0].length += root.length
-      return root.children[0]
-    end
-
-    root
   end
 end
 
